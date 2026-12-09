@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "c2485821f0f948f3a066f60c61b55837"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "80706828-0da6-4352-b028-2071123d4f3d"
+    }
+  ]
+}
