@@ -13,7 +13,8 @@
     {
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-04-auth",
-      "database_id": "80706828-0da6-4352-b028-2071123d4f3d"
+      "database_id": "80706828-0da6-4352-b028-2071123d4f3d",
+      "migrations_dir": "migrations"
     }
   ]
 }

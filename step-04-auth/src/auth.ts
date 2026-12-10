@@ -1,0 +1,229 @@
+import { cimd } from "@better-auth/cimd";
+import { mcp } from "@better-auth/mcp";
+import { betterAuth } from "better-auth";
+import { jwt, organization } from "better-auth/plugins";
+import { getOrgAdapter } from "better-auth/plugins/organization";
+import type { BetterAuthOptions } from "better-auth";
+import type { OrganizationOptions } from "better-auth/plugins/organization";
+import type { DatabaseSync } from "node:sqlite";
+
+const CIMD_ALLOWED_HOSTS = new Set([
+  "claude.ai",
+  "claude.com",
+  "anthropic.com",
+  "chatgpt.com",
+  "openai.com",
+]);
+
+const organizationOptions = {
+  creatorRole: "admin",
+} satisfies OrganizationOptions;
+
+type AuthDatabase = D1Database | DatabaseSync;
+
+async function personalOrganizationSlug(userId: string): Promise<string> {
+  // Hash the user ID so the slug is deterministic, URL-safe, and does not
+  // disclose the user's ID in the public organization slug.
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(userId),
+  );
+  const suffix = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `personal-${suffix}`;
+}
+
+async function ensurePersonalOrganization(
+  user: { id: string; name: string },
+  session: { token: string; activeOrganizationId?: string | null },
+  context: Parameters<typeof getOrgAdapter>[0] | null,
+): Promise<void> {
+  if (!context) {
+    throw new Error("Cannot create a personal company without an auth context.");
+  }
+
+  const adapter = getOrgAdapter(context, organizationOptions);
+  const slug = await personalOrganizationSlug(user.id);
+  let company = await adapter.findOrganizationBySlug(slug);
+
+  if (!company) {
+    try {
+      company = await adapter.createOrganization({
+        organization: {
+          name: `${user.name}'s personal company`,
+          slug,
+          createdAt: new Date(),
+        },
+      });
+    } catch (error) {
+      // A retry or concurrent first sign-in may have created the deterministic
+      // company between the lookup and insert. Re-read before treating it as a
+      // real failure.
+      company = await adapter.findOrganizationBySlug(slug);
+      if (!company) throw error;
+    }
+  }
+
+  const existingMembership = await adapter.findMemberByOrgId({
+    userId: user.id,
+    organizationId: company.id,
+  });
+  if (!existingMembership) {
+    try {
+      await adapter.createMember({
+        userId: user.id,
+        organizationId: company.id,
+        role: "admin",
+        createdAt: new Date(),
+      });
+    } catch (error) {
+      // Membership creation is safe to retry after an interrupted first sign-in.
+      const membershipAfterRetry = await adapter.findMemberByOrgId({
+        userId: user.id,
+        organizationId: company.id,
+      });
+      if (!membershipAfterRetry) throw error;
+    }
+  }
+
+  if (!session.activeOrganizationId) {
+    await context.internalAdapter.updateSession(
+      session.token,
+      { activeOrganizationId: company.id },
+    );
+  }
+}
+
+async function isCompanyMember(
+  database: AuthDatabase,
+  userId: string,
+  organizationId: string,
+): Promise<boolean> {
+  const statement = database.prepare(
+    'SELECT 1 AS "isMember" FROM "member" WHERE "userId" = ? AND "organizationId" = ? LIMIT 1',
+  );
+  if (!("first" in statement) || typeof statement.first !== "function") {
+    throw new Error("OAuth company membership checks require the Worker D1 binding.");
+  }
+  const row = await statement.bind(userId, organizationId).first<{ isMember: number }>();
+  return row !== null;
+}
+
+function isAllowedCimdUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      (url.port === "" || url.port === "443") &&
+      CIMD_ALLOWED_HOSTS.has(url.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function validateAuthSecret(secret: string | undefined): string {
+  if (!secret || secret.length < 32) {
+    throw new Error("BETTER_AUTH_SECRET must be set to at least 32 characters.");
+  }
+  return secret;
+}
+
+export function createAuthOptions(
+  database: AuthDatabase,
+  baseURL: string,
+  secret: string,
+): BetterAuthOptions {
+  const resource = new URL("/mcp", baseURL).toString();
+
+  return {
+    database,
+    baseURL,
+    secret,
+    emailAndPassword: { enabled: true },
+    disabledPaths: ["/token"],
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (session, context) => {
+            const user = await context?.context.internalAdapter.findUserById(session.userId);
+            if (!user) {
+              throw new Error("Cannot create a personal company for a missing user.");
+            }
+            await ensurePersonalOrganization(user, session, context?.context ?? null);
+          },
+        },
+      },
+    },
+    plugins: [
+      jwt({
+        jwks: {
+          keyPairConfig: { alg: "EdDSA", crv: "Ed25519" },
+        },
+        disableSettingJwtHeader: true,
+      }),
+      organization(organizationOptions),
+      mcp({
+        resource,
+        loginPage: "/login",
+        consentPage: "/consent",
+        postLogin: {
+          page: "/select-company",
+          consentReferenceId: ({ session }) =>
+            typeof session.activeOrganizationId === "string"
+              ? session.activeOrganizationId
+              : undefined,
+          // Always make company choice explicit at connect time. The selected
+          // organization is checked again by the token-claim callback below.
+          shouldRedirect: async ({ session, user, isContinuation }) => {
+            if (!isContinuation) return true;
+            return typeof session.activeOrganizationId !== "string" ||
+              !(await isCompanyMember(database, user.id, session.activeOrganizationId));
+          },
+        },
+        grantTypes: ["authorization_code", "refresh_token"],
+        accessTokenExpiresIn: 10 * 60,
+        refreshTokenReuseInterval: 0,
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+        customAccessTokenClaims: async ({ user, referenceId }) => {
+          if (!user || typeof referenceId !== "string" || referenceId.length === 0) {
+            throw new Error("An authenticated user and selected company are required.");
+          }
+          if (!(await isCompanyMember(database, user.id, referenceId))) {
+            throw new Error("The selected company is not an active membership.");
+          }
+          return { org_id: referenceId };
+        },
+      }),
+      cimd({
+        metadataProfile: "mcp-2026-07-28",
+        metadataStaleIfError: "24h",
+        isMetadataDocumentUrlAllowed: (clientIdUrl) =>
+          isAllowedCimdUrl(clientIdUrl),
+        // Workers fetch cannot pin the resolved IP while retaining TLS SNI and
+        // hostname verification. Manual redirects and this host allowlist do
+        // not prevent DNS rebinding; this is intentionally not presented as a
+        // fully hardened CIMD transport.
+        fetchClientMetadataResource: (input, init) =>
+          fetch(input, { ...init, redirect: "manual" }),
+      }),
+    ],
+  };
+}
+
+export function createAuth(
+  env: Env & { BETTER_AUTH_SECRET?: string },
+  requestURL: string,
+) {
+  const baseURL = new URL(requestURL).origin;
+  return betterAuth(
+    createAuthOptions(env.AUTH_DB, baseURL, validateAuthSecret(env.BETTER_AUTH_SECRET)),
+  );
+}
+
+export { isAllowedCimdUrl };
