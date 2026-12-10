@@ -1,9 +1,9 @@
 import { env } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { expect, it, vi } from "vitest";
 import { createStep03Handler } from "../src/mcp-handler";
 
 const protocolVersion = "2026-07-28";
+const testHandler = createStep03Handler();
 const clientInfo = {
   name: "learn-mcp-step-04-test",
   version: "1.0.0",
@@ -54,9 +54,7 @@ async function call(
   id: number,
   name = method,
 ): Promise<{ response: Response; body: unknown }> {
-  const response = await exports.default.fetch(
-    createRequest(method, params, id, name),
-  );
+  const response = await testHandler.fetch(createRequest(method, params, id, name));
   return { response, body: await response.json() };
 }
 

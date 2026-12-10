@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 import {
   createNote,
@@ -10,7 +11,11 @@ import {
   noteIdSchema,
   noteSchema,
   readNote,
+  updateNote,
 } from "./notes";
+import { getAuthenticatedRequestIdentity } from "./request-auth";
+
+export { getAuthenticatedRequestIdentity } from "./request-auth";
 
 export function registerNoteTools(
   server: McpServer,
@@ -39,8 +44,9 @@ export function registerNoteTools(
       }),
       outputSchema: listNotesOutputSchema,
     },
-    async ({ cursor, limit }) => {
-      const result = await listNotes(cursor, limit);
+    async ({ cursor, limit }, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      const result = await listNotes(identity, cursor, limit);
       const noteSummaries = result.notes.map(
         ({ id, category, preview, createdAt }) =>
           `- ID: ${id} | Category: ${category} | Created: ${createdAt} | Preview: ${preview}`,
@@ -72,8 +78,9 @@ export function registerNoteTools(
       }),
       outputSchema: noteSchema,
     },
-    async ({ id }) => {
-      const note = await readNote(id);
+    async ({ id }, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      const note = await readNote(identity, id);
       if (note === null) {
         return {
           content: [
@@ -121,8 +128,9 @@ export function registerNoteTools(
       }),
       outputSchema: noteSchema,
     },
-    async ({ text, category }) => {
-      const note = await createNote(text, category);
+    async ({ text, category }, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      const note = await createNote(identity, text, category);
       resourcesChanged();
 
       return {
@@ -155,8 +163,9 @@ export function registerNoteTools(
         deleted: z.literal(true),
       }),
     },
-    async ({ id }) => {
-      const deleted = await deleteNote(id);
+    async ({ id }, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      const deleted = await deleteNote(identity, id);
       if (!deleted) {
         return {
           content: [
@@ -179,6 +188,83 @@ export function registerNoteTools(
           },
         ],
         structuredContent: result,
+      };
+    },
+  );
+
+  server.registerTool(
+    "update_note",
+    {
+      annotations: {
+        title: "Update account note",
+        readOnlyHint: false,
+        destructiveHint: false,
+      },
+      description: "Update the text or category of one of your saved account notes.",
+      inputSchema: z.object({
+        id: noteIdSchema.describe("UUID of one of your notes, returned by list_notes or create_note."),
+        text: z.string().trim().min(1).max(2000).optional(),
+        category: noteCategorySchema.optional(),
+      }).refine(({ text, category }) => text !== undefined || category !== undefined, {
+        message: "Provide text, category, or both to update.",
+      }),
+      outputSchema: noteSchema,
+    },
+    async ({ id, text, category }, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      const note = await updateNote(identity, id, {
+        ...(text !== undefined ? { text } : {}),
+        ...(category !== undefined ? { category } : {}),
+      });
+      if (note === null) {
+        return {
+          content: [{ type: "text", text: `No account note was found with ID "${id}".` }],
+          isError: true,
+        };
+      }
+      resourcesChanged();
+      return {
+        content: [{ type: "text", text: `Updated account note ${note.id}.` }],
+        structuredContent: note,
+      };
+    },
+  );
+
+  server.registerTool(
+    "list_company_members",
+    {
+      annotations: { title: "List company members", readOnlyHint: true },
+      description: "List the members of your currently selected company. Admins only.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        members: z.array(z.object({
+          id: z.string(),
+          name: z.string(),
+          email: z.string(),
+          role: z.string(),
+        })),
+      }),
+    },
+    async (_args, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
+      if (identity.role !== "admin") {
+        return {
+          content: [{ type: "text", text: "403 Forbidden: only company admins can list company members." }],
+          isError: true,
+        };
+      }
+      const result = await env.AUTH_DB.prepare(
+        'SELECT u."id" AS "id", u."name" AS "name", u."email" AS "email", m."role" AS "role" FROM "member" m INNER JOIN "user" u ON u."id" = m."userId" WHERE m."organizationId" = ? ORDER BY u."name", u."id"',
+      ).bind(identity.orgId).all<{
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+      }>();
+      const members = result.results.map(({ id, name, email, role }) => ({ id, name, email, role }));
+      return {
+        content: [{ type: "text", text: `Found ${members.length} company member${members.length === 1 ? "" : "s"}.` }],
+        structuredContent: { members },
       };
     },
   );

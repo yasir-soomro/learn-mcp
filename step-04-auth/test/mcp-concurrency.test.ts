@@ -1,8 +1,10 @@
 import { env } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
+import { createStep03Handler } from "../src/mcp-handler";
+import { createTestAuthInfo, testNotePrefix } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
+const testHandler = createStep03Handler();
 
 function createToolRequest(
   name: string,
@@ -71,7 +73,7 @@ async function callTool(
   args: Record<string, unknown>,
   id: number,
 ): Promise<unknown> {
-  const response = await exports.default.fetch(createToolRequest(name, args, id));
+  const response = await testHandler.fetch(createToolRequest(name, args, id), { authInfo: createTestAuthInfo() });
   expect(response.status, `${name} should return an MCP response`).toBe(200);
   return response.json();
 }
@@ -135,7 +137,7 @@ function getNotes(value: unknown): Array<Record<string, unknown>> {
 }
 
 it("advertises output schemas and side-effect annotations", async () => {
-  const response = await exports.default.fetch(createToolsListRequest(200));
+  const response = await testHandler.fetch(createToolsListRequest(200));
   expect(response.status).toBe(200);
   const result = getToolResult(await response.json());
 
@@ -259,7 +261,7 @@ it("returns actionable errors for invalid input", async () => {
 
 it("returns a safe tool error for malformed stored note data", async () => {
   const id = crypto.randomUUID();
-  const key = `note:${id}`;
+  const key = `${testNotePrefix()}${id}`;
   await env.NOTES.put(key, "{");
 
   try {
@@ -340,7 +342,7 @@ it("continues list_notes pages using the returned cursor", async () => {
   let existingCursor: string | undefined;
   do {
     const page = await env.NOTES.list({
-      prefix: "note:",
+      prefix: testNotePrefix(),
       limit: 1000,
       cursor: existingCursor,
     });
@@ -371,7 +373,7 @@ it("continues list_notes pages using the returned cursor", async () => {
   ];
   await Promise.all(
     seededNotes.map((note) =>
-      env.NOTES.put(`note:${note.id}`, JSON.stringify(note)),
+      env.NOTES.put(`${testNotePrefix()}${note.id}`, JSON.stringify(note)),
     ),
   );
 
@@ -411,7 +413,7 @@ it("continues list_notes pages using the returned cursor", async () => {
     ).toEqual(seededNotes.map(({ id }) => id).sort());
   } finally {
     await Promise.all(
-      seededNotes.map(({ id }) => env.NOTES.delete(`note:${id}`)),
+      seededNotes.map(({ id }) => env.NOTES.delete(`${testNotePrefix()}${id}`)),
     );
   }
 });

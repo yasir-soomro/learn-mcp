@@ -15,7 +15,7 @@ const CIMD_ALLOWED_HOSTS = new Set([
   "openai.com",
 ]);
 
-const organizationOptions = {
+export const organizationOptions = {
   creatorRole: "admin",
 } satisfies OrganizationOptions;
 
@@ -34,16 +34,17 @@ async function personalOrganizationSlug(userId: string): Promise<string> {
   return `personal-${suffix}`;
 }
 
-async function ensurePersonalOrganization(
+type PersonalOrganizationAdapter = Pick<
+  ReturnType<typeof getOrgAdapter>,
+  "findOrganizationBySlug" | "createOrganization" | "findMemberByOrgId" | "createMember"
+>;
+
+export async function ensurePersonalOrganization(
   user: { id: string; name: string },
   session: { token: string; activeOrganizationId?: string | null },
-  context: Parameters<typeof getOrgAdapter>[0] | null,
+  adapter: PersonalOrganizationAdapter,
+  updateSession: (token: string, update: { activeOrganizationId: string }) => Promise<unknown>,
 ): Promise<void> {
-  if (!context) {
-    throw new Error("Cannot create a personal company without an auth context.");
-  }
-
-  const adapter = getOrgAdapter(context, organizationOptions);
   const slug = await personalOrganizationSlug(user.id);
   let company = await adapter.findOrganizationBySlug(slug);
 
@@ -88,10 +89,7 @@ async function ensurePersonalOrganization(
   }
 
   if (!session.activeOrganizationId) {
-    await context.internalAdapter.updateSession(
-      session.token,
-      { activeOrganizationId: company.id },
-    );
+    await updateSession(session.token, { activeOrganizationId: company.id });
   }
 }
 
@@ -132,6 +130,44 @@ export function validateAuthSecret(secret: string | undefined): string {
   return secret;
 }
 
+export function createMcpOptions(
+  isMember: (userId: string, organizationId: string) => Promise<boolean>,
+  resource: string,
+): Parameters<typeof mcp>[0] {
+  return {
+    resource,
+    loginPage: "/login",
+    consentPage: "/consent",
+    postLogin: {
+      page: "/select-company",
+      consentReferenceId: ({ session }) =>
+        typeof session.activeOrganizationId === "string"
+          ? session.activeOrganizationId
+          : undefined,
+      shouldRedirect: async ({ session, user, isContinuation }) => {
+        if (!isContinuation) return true;
+        return typeof session.activeOrganizationId !== "string" ||
+          !(await isMember(user.id, session.activeOrganizationId));
+      },
+    },
+    grantTypes: ["authorization_code", "refresh_token"],
+    accessTokenExpiresIn: 10 * 60,
+    refreshTokenReuseInterval: 0,
+    allowDynamicClientRegistration: true,
+    allowUnauthenticatedClientRegistration: true,
+    clientRegistrationDefaultApplicationType: "infer",
+    customAccessTokenClaims: async ({ user, referenceId }) => {
+      if (!user || typeof referenceId !== "string" || referenceId.length === 0) {
+        throw new Error("An authenticated user and selected company are required.");
+      }
+      if (!(await isMember(user.id, referenceId))) {
+        throw new Error("The selected company is not an active membership.");
+      }
+      return { org_id: referenceId };
+    },
+  };
+}
+
 export function createAuthOptions(
   database: AuthDatabase,
   baseURL: string,
@@ -153,7 +189,15 @@ export function createAuthOptions(
             if (!user) {
               throw new Error("Cannot create a personal company for a missing user.");
             }
-            await ensurePersonalOrganization(user, session, context?.context ?? null);
+            if (!context) {
+              throw new Error("Cannot create a personal company without an auth context.");
+            }
+            await ensurePersonalOrganization(
+              user,
+              session,
+              getOrgAdapter(context.context, organizationOptions),
+              (token, update) => context.context.internalAdapter.updateSession(token, update),
+            );
           },
         },
       },
@@ -166,40 +210,7 @@ export function createAuthOptions(
         disableSettingJwtHeader: true,
       }),
       organization(organizationOptions),
-      mcp({
-        resource,
-        loginPage: "/login",
-        consentPage: "/consent",
-        postLogin: {
-          page: "/select-company",
-          consentReferenceId: ({ session }) =>
-            typeof session.activeOrganizationId === "string"
-              ? session.activeOrganizationId
-              : undefined,
-          // Always make company choice explicit at connect time. The selected
-          // organization is checked again by the token-claim callback below.
-          shouldRedirect: async ({ session, user, isContinuation }) => {
-            if (!isContinuation) return true;
-            return typeof session.activeOrganizationId !== "string" ||
-              !(await isCompanyMember(database, user.id, session.activeOrganizationId));
-          },
-        },
-        grantTypes: ["authorization_code", "refresh_token"],
-        accessTokenExpiresIn: 10 * 60,
-        refreshTokenReuseInterval: 0,
-        allowDynamicClientRegistration: true,
-        allowUnauthenticatedClientRegistration: true,
-        clientRegistrationDefaultApplicationType: "infer",
-        customAccessTokenClaims: async ({ user, referenceId }) => {
-          if (!user || typeof referenceId !== "string" || referenceId.length === 0) {
-            throw new Error("An authenticated user and selected company are required.");
-          }
-          if (!(await isCompanyMember(database, user.id, referenceId))) {
-            throw new Error("The selected company is not an active membership.");
-          }
-          return { org_id: referenceId };
-        },
-      }),
+      mcp(createMcpOptions((userId, organizationId) => isCompanyMember(database, userId, organizationId), resource)),
       cimd({
         metadataProfile: "mcp-2026-07-28",
         metadataStaleIfError: "24h",

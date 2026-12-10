@@ -3,6 +3,7 @@ import {
   ResourceNotFoundError,
   ResourceTemplate,
 } from "@modelcontextprotocol/server";
+import { getAuthenticatedRequestIdentity } from "./request-auth";
 import { formatNote, listNewestNotes, noteIdSchema, readNote } from "./notes";
 
 const noteUri = (id: string): string => `note://${id}`;
@@ -11,8 +12,8 @@ export function registerNoteResources(server: McpServer): void {
   server.registerResource(
     "account-note",
     new ResourceTemplate("note://{id}", {
-      list: async () => ({
-        resources: (await listNewestNotes(50)).map((note) => ({
+      list: async (context) => ({
+        resources: (await listNewestNotes(getAuthenticatedRequestIdentity(context), 50)).map((note) => ({
           uri: noteUri(note.id),
           name: `${note.category} note: ${note.text.slice(0, 60)}`,
           title: `Account note (${note.category})`,
@@ -27,7 +28,8 @@ export function registerNoteResources(server: McpServer): void {
       mimeType: "text/plain",
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },
-    async (uri, variables) => {
+    async (uri, variables, context) => {
+      const identity = getAuthenticatedRequestIdentity(context);
       const parsedId = noteIdSchema.safeParse(variables.id);
       if (!parsedId.success) {
         throw new ResourceNotFoundError(
@@ -36,7 +38,7 @@ export function registerNoteResources(server: McpServer): void {
         );
       }
 
-      const note = await readNote(parsedId.data);
+      const note = await readNote(identity, parsedId.data);
       if (note === null) {
         throw new ResourceNotFoundError(
           uri.href,

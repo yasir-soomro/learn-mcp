@@ -1,7 +1,14 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import type { AuthenticatedRequestIdentity } from "./request-auth";
 
-const notePrefix = "note:";
+function userNotePrefix(identity: AuthenticatedRequestIdentity): string {
+  return `org:${identity.orgId}:user:${identity.userId}:note:`;
+}
+
+function userNoteKey(identity: AuthenticatedRequestIdentity, id: string): string {
+  return `${userNotePrefix(identity)}${id}`;
+}
 
 export const noteCategories = [
   "call",
@@ -59,9 +66,12 @@ async function withNotesStorageError<T>(
   }
 }
 
-export async function readNote(id: string): Promise<Note | null> {
+export async function readNote(
+  identity: AuthenticatedRequestIdentity,
+  id: string,
+): Promise<Note | null> {
   const stored = await withNotesStorageError("read", () =>
-    env.NOTES.get(`${notePrefix}${id}`),
+    env.NOTES.get(userNoteKey(identity, id)),
   );
   if (stored === null) {
     return null;
@@ -93,6 +103,7 @@ export async function readNote(id: string): Promise<Note | null> {
 }
 
 export async function createNote(
+  identity: AuthenticatedRequestIdentity,
   text: string,
   category: NoteCategory,
 ): Promise<Note> {
@@ -105,19 +116,20 @@ export async function createNote(
 
   // Worker instances can restart or differ between calls; KV is shared persistent storage.
   await withNotesStorageError("save", () =>
-    env.NOTES.put(`${notePrefix}${note.id}`, JSON.stringify(note)),
+    env.NOTES.put(userNoteKey(identity, note.id), JSON.stringify(note)),
   );
 
   return note;
 }
 
 export async function listNotes(
+  identity: AuthenticatedRequestIdentity,
   cursor: string | undefined,
   limit: number,
 ): Promise<ListNotesOutput> {
   const page = await withNotesStorageError("list", () =>
     env.NOTES.list({
-      prefix: notePrefix,
+      prefix: userNotePrefix(identity),
       cursor,
       limit,
     }),
@@ -125,7 +137,7 @@ export async function listNotes(
   const notes = (
     await Promise.all(
       page.keys.map(async ({ name }) => {
-        const note = await readNote(name.slice(notePrefix.length));
+        const note = await readNote(identity, name.slice(userNotePrefix(identity).length));
         if (note === null) {
           return null;
         }
@@ -151,21 +163,25 @@ export async function listNotes(
   return result;
 }
 
-export async function listNewestNotes(limit: number): Promise<Note[]> {
+export async function listNewestNotes(
+  identity: AuthenticatedRequestIdentity,
+  limit: number,
+): Promise<Note[]> {
+  const prefix = userNotePrefix(identity);
   const notes: Note[] = [];
   let cursor: string | undefined;
 
   do {
     const page = await withNotesStorageError("list", () =>
       env.NOTES.list({
-        prefix: notePrefix,
+        prefix,
         cursor,
         limit: 1000,
       }),
     );
     const pageNotes = await Promise.all(
       page.keys.map(async ({ name }) =>
-        readNote(name.slice(notePrefix.length)),
+        readNote(identity, name.slice(prefix.length)),
       ),
     );
     notes.push(...pageNotes.filter((note): note is Note => note !== null));
@@ -181,14 +197,31 @@ export async function listNewestNotes(limit: number): Promise<Note[]> {
     .slice(0, limit);
 }
 
-export async function deleteNote(id: string): Promise<boolean> {
-  const note = await readNote(id);
+export async function updateNote(
+  identity: AuthenticatedRequestIdentity,
+  id: string,
+  update: { text?: string; category?: NoteCategory },
+): Promise<Note | null> {
+  const note = await readNote(identity, id);
+  if (note === null) return null;
+  const updated = { ...note, ...update };
+  await withNotesStorageError("update", () =>
+    env.NOTES.put(userNoteKey(identity, id), JSON.stringify(updated)),
+  );
+  return updated;
+}
+
+export async function deleteNote(
+  identity: AuthenticatedRequestIdentity,
+  id: string,
+): Promise<boolean> {
+  const note = await readNote(identity, id);
   if (note === null) {
     return false;
   }
 
   await withNotesStorageError("delete", () =>
-    env.NOTES.delete(`${notePrefix}${id}`),
+    env.NOTES.delete(userNoteKey(identity, id)),
   );
   return true;
 }
