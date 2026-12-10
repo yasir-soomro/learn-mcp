@@ -155,3 +155,4 @@ describe("Task 5 MCP authentication boundary", () => {
     expect(getCurrentRole).not.toHaveBeenCalled();
   });
 });
+

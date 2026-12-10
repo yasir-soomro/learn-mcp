@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { registerCompanyTools } from "./company-tools";
 import { registerNotePrompts } from "./prompts";
 import { registerNoteResources } from "./resources";
 import { registerNoteTools } from "./tools";
@@ -18,6 +19,7 @@ export function createServer(resourcesChanged: () => void) {
 
   registerNoteResources(server);
   registerNoteTools(server, resourcesChanged);
+  registerCompanyTools(server);
   registerNotePrompts(server);
   return server;
 }

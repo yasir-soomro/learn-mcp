@@ -123,6 +123,21 @@ function isAllowedCimdUrl(value: string): boolean {
   }
 }
 
+const CIMD_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** Fetch a CIMD document without following redirects; 304 is cache revalidation. */
+export async function fetchCimdMetadataResource(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  const response = await fetcher(input, { ...init, redirect: "manual" });
+  if (CIMD_REDIRECT_STATUSES.has(response.status)) {
+    throw new Error(`CIMD metadata fetch refused HTTP redirect (${response.status}).`);
+  }
+  return response;
+}
+
 export function validateAuthSecret(secret: string | undefined): string {
   if (!secret || secret.length < 32) {
     throw new Error("BETTER_AUTH_SECRET must be set to at least 32 characters.");
@@ -216,12 +231,11 @@ export function createAuthOptions(
         metadataStaleIfError: "24h",
         isMetadataDocumentUrlAllowed: (clientIdUrl) =>
           isAllowedCimdUrl(clientIdUrl),
-        // Workers fetch cannot pin the resolved IP while retaining TLS SNI and
-        // hostname verification. Manual redirects and this host allowlist do
-        // not prevent DNS rebinding; this is intentionally not presented as a
-        // fully hardened CIMD transport.
+        // The redirect mode is enforced here regardless of plugin-supplied init.
+        // Do not forward redirect responses to the CIMD parser; 304 is valid
+        // for revalidating its cached metadata document.
         fetchClientMetadataResource: (input, init) =>
-          fetch(input, { ...init, redirect: "manual" }),
+          fetchCimdMetadataResource(input, init),
       }),
     ],
   };

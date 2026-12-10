@@ -1,10 +1,10 @@
 import { requireMcpAuth } from "@better-auth/mcp";
-import { createStep03Handler } from "./mcp-handler";
+import { createStep04Handler } from "./mcp-handler";
 import { createAuth, validateAuthSecret } from "./auth";
 import { handleAuthPage } from "./auth-pages";
 import { createVerifiedMcpDispatcher } from "./request-auth";
 
-const handler = createStep03Handler();
+const handler = createStep04Handler();
 type Step04Env = Env & { BETTER_AUTH_SECRET?: string };
 
 async function authenticateMcpRequest(
@@ -67,3 +67,4 @@ export default {
     return handler(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
+

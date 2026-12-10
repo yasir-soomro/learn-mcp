@@ -1,10 +1,10 @@
 import { env } from "cloudflare:test";
 import { expect, it, vi } from "vitest";
-import { createStep03Handler } from "../src/mcp-handler";
+import { createStep04Handler } from "../src/mcp-handler";
 import { createTestAuthInfo } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
-const testHandler = createStep03Handler();
+const testHandler = createStep04Handler();
 const clientInfo = {
   name: "learn-mcp-step-04-prompt-test",
   version: "1.0.0",
@@ -192,3 +192,4 @@ it("instructs the model to use existing note tools and resources without accessi
     storageSpies.forEach((spy) => spy.mockRestore());
   }
 });
+

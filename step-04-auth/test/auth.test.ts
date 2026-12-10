@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { createAuth, createAuthOptions, createMcpOptions, ensurePersonalOrganization, isAllowedCimdUrl, organizationOptions, validateAuthSecret } from "../src/auth";
+import { createAuth, createAuthOptions, createMcpOptions, ensurePersonalOrganization, fetchCimdMetadataResource, isAllowedCimdUrl, organizationOptions, validateAuthSecret } from "../src/auth";
 import { handleAuthPage } from "../src/auth-pages";
 
 const secret = "test-only-better-auth-secret-with-at-least-32-characters";
@@ -92,6 +92,35 @@ describe("Task 4 authentication configuration", () => {
     expect(isAllowedCimdUrl("https://chatgpt.com:8443/client.json")).toBe(false);
   });
 
+  it.each([301, 302, 303, 307, 308])(
+    "refuses CIMD HTTP redirect status %i without following it",
+    async (status) => {
+      const fetcher = vi.fn<typeof fetch>(async () =>
+        new Response(null, { status, headers: { location: "https://attacker.example/metadata" } }),
+      );
+
+      await expect(fetchCimdMetadataResource(
+        "https://chatgpt.com/oauth/client.json",
+        { redirect: "follow" },
+        fetcher,
+      )).rejects.toThrow(`refused HTTP redirect (${status})`);
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("manual");
+    },
+  );
+
+  it("allows 304 for CIMD metadata cache revalidation", async () => {
+    const notModified = new Response(null, { status: 304 });
+    const fetcher = vi.fn<typeof fetch>(async () => notModified);
+
+    await expect(fetchCimdMetadataResource(
+      "https://chatgpt.com/oauth/client.json",
+      { headers: { "if-none-match": '"cached-etag"' } },
+      fetcher,
+    )).resolves.toBe(notModified);
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  });
+
   it("validates the worker secret without revealing its value", () => {
     expect(validateAuthSecret(secret)).toBe(secret);
     expect(() => validateAuthSecret(undefined)).toThrow(/BETTER_AUTH_SECRET/);
@@ -104,6 +133,25 @@ describe("Task 4 authentication configuration", () => {
       secret,
     );
     expect(response?.status).toBe(400);
+  });
+
+  it("serves a tabbed, accessible sign-in page with the existing auth flows", async () => {
+    const response = await handleAuthPage(
+      new Request("https://stockroom.example/login"),
+      secret,
+    );
+    const html = await response?.text();
+
+    expect(response?.status).toBe(200);
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="Account access"');
+    expect(html).toContain('id="signin"');
+    expect(html).toContain('id="signup"');
+    expect(html).toContain('aria-controls="signin-password"');
+    expect(html).toContain('autocomplete="new-password"');
+    expect(html).toContain('"sign-in/email"');
+    expect(html).toContain('"sign-up/email"');
+    expect(html).toContain('"oauth2/continue"');
   });
 
   it("does not serve the standalone token endpoint", async () => {

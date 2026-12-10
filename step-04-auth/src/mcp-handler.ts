@@ -1,7 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createServer } from "./server";
 
-export function createStep03Handler() {
+export function createStep04Handler() {
   let resourcesChanged: () => void = () => {
     throw new Error("The resource notification handler is not initialized.");
   };
@@ -13,3 +13,4 @@ export function createStep03Handler() {
 
   return handler;
 }
+

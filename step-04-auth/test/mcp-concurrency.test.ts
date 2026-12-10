@@ -1,10 +1,10 @@
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { createStep03Handler } from "../src/mcp-handler";
+import { createStep04Handler } from "../src/mcp-handler";
 import { createTestAuthInfo, testNotePrefix } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
-const testHandler = createStep03Handler();
+const testHandler = createStep04Handler();
 
 function createToolRequest(
   name: string,
@@ -141,7 +141,7 @@ it("advertises output schemas and side-effect annotations", async () => {
   expect(response.status).toBe(200);
   const result = getToolResult(await response.json());
 
-  expect(result.tools).toHaveLength(4);
+  expect(result.tools).toHaveLength(6);
   expect(result.tools).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -204,6 +204,8 @@ it("advertises output schemas and side-effect annotations", async () => {
           destructiveHint: true,
         }),
       }),
+      expect.objectContaining({ name: "update_note" }),
+      expect.objectContaining({ name: "list_company_members" }),
     ]),
   );
 });
@@ -417,3 +419,4 @@ it("continues list_notes pages using the returned cursor", async () => {
     );
   }
 });
+

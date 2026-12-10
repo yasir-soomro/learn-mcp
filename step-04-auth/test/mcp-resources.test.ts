@@ -1,9 +1,10 @@
 import { env } from "cloudflare:test";
 import { expect, it, vi } from "vitest";
-import { createStep03Handler } from "../src/mcp-handler";
+import { createStep04Handler } from "../src/mcp-handler";
+import { createTestAuthInfo, testNotePrefix } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
-const testHandler = createStep03Handler();
+const testHandler = createStep04Handler();
 const clientInfo = {
   name: "learn-mcp-step-04-test",
   version: "1.0.0",
@@ -54,7 +55,7 @@ async function call(
   id: number,
   name = method,
 ): Promise<{ response: Response; body: unknown }> {
-  const response = await testHandler.fetch(createRequest(method, params, id, name));
+  const response = await testHandler.fetch(createRequest(method, params, id, name), { authInfo: createTestAuthInfo() });
   return { response, body: await response.json() };
 }
 
@@ -100,7 +101,7 @@ function getTextContent(value: unknown): string {
   return item.text;
 }
 
-it("advertises note resource templates and retains all four note tools", async () => {
+it("advertises note resource templates and all note and company tools", async () => {
   const { response: templatesResponse, body: templatesBody } = await call(
     "resources/templates/list",
     {},
@@ -131,9 +132,11 @@ it("advertises note resource templates and retains all four note tools", async (
       expect.objectContaining({ name: "get_note" }),
       expect.objectContaining({ name: "create_note" }),
       expect.objectContaining({ name: "delete_note" }),
+      expect.objectContaining({ name: "update_note" }),
+      expect.objectContaining({ name: "list_company_members" }),
     ]),
   );
-  expect(tools).toHaveLength(4);
+  expect(tools).toHaveLength(6);
 });
 
 it("lists the 50 newest note resources and reads full formatted note content", async () => {
@@ -145,7 +148,7 @@ it("lists the 50 newest note resources and reads full formatted note content", a
   }));
   await Promise.all(
     notes.map((note) =>
-      env.NOTES.put(`note:${note.id}`, JSON.stringify(note)),
+      env.NOTES.put(`${testNotePrefix()}${note.id}`, JSON.stringify(note)),
     ),
   );
 
@@ -193,7 +196,7 @@ it("lists the 50 newest note resources and reads full formatted note content", a
     });
   } finally {
     await Promise.all(
-      notes.map(({ id }) => env.NOTES.delete(`note:${id}`)),
+      notes.map(({ id }) => env.NOTES.delete(`${testNotePrefix()}${id}`)),
     );
   }
 });
@@ -217,7 +220,7 @@ it("returns safe resource errors for invalid, missing, and damaged notes", async
   );
 
   const damagedId = crypto.randomUUID();
-  const damagedKey = `note:${damagedId}`;
+  const damagedKey = `${testNotePrefix()}${damagedId}`;
   await env.NOTES.put(damagedKey, "{");
   try {
     const damaged = await call(
@@ -235,7 +238,7 @@ it("returns safe resource errors for invalid, missing, and damaged notes", async
 });
 
 it("notifies resource listeners after successful creation and deletion", async () => {
-  const handler = createStep03Handler();
+  const handler = createStep04Handler();
   const notification = vi.spyOn(handler.notify, "resourcesChanged");
   const createNoteRequest = createRequest(
     "tools/call",
@@ -243,7 +246,7 @@ it("notifies resource listeners after successful creation and deletion", async (
     9,
     "create_note",
   );
-  const createResponse = await handler.fetch(createNoteRequest);
+  const createResponse = await handler.fetch(createNoteRequest, { authInfo: createTestAuthInfo() });
   expect(createResponse.status).toBe(200);
   const created = getStructuredContent(await createResponse.json());
   if (typeof created.id !== "string") {
@@ -259,6 +262,7 @@ it("notifies resource listeners after successful creation and deletion", async (
       10,
       "delete_note",
     ),
+    { authInfo: createTestAuthInfo() },
   );
   expect(deleteResponse.status).toBe(200);
   expect(getStructuredContent(await deleteResponse.json())).toMatchObject({
@@ -269,7 +273,7 @@ it("notifies resource listeners after successful creation and deletion", async (
 });
 
 it("does not notify after invalid creation or deletion of a missing note", async () => {
-  const handler = createStep03Handler();
+  const handler = createStep04Handler();
   const notification = vi.spyOn(handler.notify, "resourcesChanged");
 
   const invalidCreateResponse = await handler.fetch(
@@ -279,6 +283,7 @@ it("does not notify after invalid creation or deletion of a missing note", async
       12,
       "create_note",
     ),
+    { authInfo: createTestAuthInfo() },
   );
   expect(invalidCreateResponse.status).toBe(200);
   expect(
@@ -295,6 +300,7 @@ it("does not notify after invalid creation or deletion of a missing note", async
       13,
       "delete_note",
     ),
+    { authInfo: createTestAuthInfo() },
   );
   expect(missingDeleteResponse.status).toBe(200);
   expect(getResult(await missingDeleteResponse.json()).isError).toBe(true);
@@ -302,10 +308,10 @@ it("does not notify after invalid creation or deletion of a missing note", async
 });
 
 it("does not notify when the notes store rejects a write or delete", async () => {
-  const handler = createStep03Handler();
+  const handler = createStep04Handler();
   const notification = vi.spyOn(handler.notify, "resourcesChanged");
   const id = crypto.randomUUID();
-  const key = `note:${id}`;
+  const key = `${testNotePrefix()}${id}`;
   const storedNote = {
     id,
     text: "Delete failure test",
@@ -328,6 +334,7 @@ it("does not notify when the notes store rejects a write or delete", async () =>
         14,
         "create_note",
       ),
+      { authInfo: createTestAuthInfo() },
     );
     expect(getResult(await writeResponse.json()).isError).toBe(true);
 
@@ -338,6 +345,7 @@ it("does not notify when the notes store rejects a write or delete", async () =>
         15,
         "delete_note",
       ),
+      { authInfo: createTestAuthInfo() },
     );
     expect(getResult(await deleteResponse.json()).isError).toBe(true);
     expect(notification).not.toHaveBeenCalled();
@@ -347,3 +355,4 @@ it("does not notify when the notes store rejects a write or delete", async () =>
     await env.NOTES.delete(key);
   }
 });
+
