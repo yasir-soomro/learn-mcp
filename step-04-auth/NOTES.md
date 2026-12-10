@@ -38,7 +38,7 @@ The relevant coverage is in [`test/mcp-auth.test.ts`](./test/mcp-auth.test.ts) (
 
 On 2026-12-10, a live unauthenticated `POST /mcp` returned 401 with a protected-resource discovery challenge. The protected-resource metadata, authorization-server metadata, and OpenID configuration endpoints returned 200. These endpoint checks do not verify a fresh end-to-end OAuth callback after the local login-page redesign.
 
-### Task 8 security review
+### security review
 
 I reviewed the auth boundary, OAuth callback and registration handling, secret configuration, CORS behavior, and CIMD fetch path.
 
