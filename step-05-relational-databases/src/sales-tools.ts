@@ -1,8 +1,6 @@
-import { env } from "cloudflare:workers";
-import { McpServer, type ServerContext } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { withDatabaseClient, type DatabaseEnvironment } from "./database";
-import { getAuthenticatedRequestIdentity } from "./request-auth";
+import type { DatabaseEnvironment } from "./database";
 
 export const businessQuestionSchema = z.enum([
   "monthly_revenue",
@@ -147,14 +145,13 @@ GROUP BY date_trunc('month', order_date)
 ORDER BY date_trunc('month', order_date) DESC
 LIMIT 12`,
   average_order_value: `
-WITH order_totals AS (
+SELECT count(*)::text AS order_count,
+       coalesce(round(avg(order_total), 2), 0)::text AS average_order_value
+FROM (
   SELECT order_id, sum(unit_price * quantity) AS order_total
   FROM sales_lines
   GROUP BY order_id
-)
-SELECT count(*)::text AS order_count,
-       coalesce(round(avg(order_total), 2), 0)::text AS average_order_value
-FROM order_totals`,
+) AS order_totals`,
   orders_by_status: `
 SELECT order_status,
        count(DISTINCT order_id)::text AS order_count,
@@ -182,19 +179,18 @@ HAVING count(DISTINCT order_id) > 1
 ORDER BY count(DISTINCT order_id) DESC, customer_email
 LIMIT 10`,
   largest_orders: `
-WITH order_totals AS (
+SELECT order_id,
+       order_date::text AS order_date,
+       customer_name,
+       round(order_total, 2)::text AS total
+FROM (
   SELECT order_id,
          min(order_date) AS order_date,
          min(customer_name) AS customer_name,
          sum(unit_price * quantity) AS order_total
   FROM sales_lines
   GROUP BY order_id
-)
-SELECT order_id,
-       order_date::text AS order_date,
-       customer_name,
-       round(order_total, 2)::text AS total
-FROM order_totals
+) AS order_totals
 ORDER BY order_total DESC, order_id
 LIMIT 10`,
 };
@@ -305,13 +301,16 @@ export type SalesQueryExecutor = (
 ) => Promise<unknown[]>;
 
 export function createSalesQueryExecutor(
-  database: DatabaseEnvironment = env,
+  database?: DatabaseEnvironment,
 ): SalesQueryExecutor {
-  return (sql, parameters) =>
-    withDatabaseClient(database, async (client) => {
+  return async (sql, parameters) => {
+    const activeDatabase = database ?? (await import("cloudflare:workers")).env;
+    const { withDatabaseClient } = await import("./database");
+    return withDatabaseClient(activeDatabase, async (client) => {
       const result = await client.query<Record<string, unknown>>(sql, [...parameters]);
       return result.rows;
     });
+  };
 }
 
 function parseQueryRows(rows: unknown[]): z.infer<typeof questionOutputSchema>["rows"] {
@@ -490,7 +489,7 @@ const keyRowsSchema = z.array(z.object({
   referenced_columns: z.array(z.string()),
 }).strict());
 
-async function describeSalesSchema(
+export async function describeSalesSchema(
   query: SalesQueryExecutor,
 ): Promise<z.infer<typeof describeSchemaOutputSchema>> {
   const columnRows = columnRowsSchema.parse(await query(schemaColumnsSql, [schemaTableNames]));
@@ -567,10 +566,11 @@ async function describeSalesSchema(
   return describeSchemaOutputSchema.parse(result);
 }
 
-function identityOrError(
+async function identityOrError(
   context: Pick<ServerContext, "http">,
-): { orgId: string } | { error: string } {
+): Promise<{ orgId: string } | { error: string }> {
   try {
+    const { getAuthenticatedRequestIdentity } = await import("./request-auth");
     return { orgId: getAuthenticatedRequestIdentity(context).orgId };
   } catch {
     return { error: "Verified company context is missing. Reconnect to the MCP server and select a company." };
@@ -609,7 +609,7 @@ export function registerSalesTools(
       outputSchema: describeSchemaOutputSchema,
     },
     async (_args, context) => {
-      const identity = identityOrError(context);
+      const identity = await identityOrError(context);
       if ("error" in identity) return missingIdentityToolError(identity.error);
       try {
         const result = await describeSalesSchema(query);
@@ -633,7 +633,7 @@ export function registerSalesTools(
       outputSchema: questionOutputSchema,
     },
     async ({ question }, context) => {
-      const identity = identityOrError(context);
+      const identity = await identityOrError(context);
       if ("error" in identity) return missingIdentityToolError(identity.error);
       try {
         const result = await answerBusinessQuestion(question, identity.orgId, query);
@@ -657,7 +657,7 @@ export function registerSalesTools(
       outputSchema: comparisonOutputSchema,
     },
     async ({ question }, context) => {
-      const identity = identityOrError(context);
+      const identity = await identityOrError(context);
       if ("error" in identity) return missingIdentityToolError(identity.error);
       try {
         const result = await compareBusinessDesigns(question, identity.orgId, query);

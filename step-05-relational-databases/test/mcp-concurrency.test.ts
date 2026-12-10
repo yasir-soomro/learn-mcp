@@ -141,7 +141,7 @@ it("advertises output schemas and side-effect annotations", async () => {
   expect(response.status).toBe(200);
   const result = getToolResult(await response.json());
 
-  expect(result.tools).toHaveLength(6);
+  expect(result.tools).toHaveLength(9);
   expect(result.tools).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -174,6 +174,18 @@ it("advertises output schemas and side-effect annotations", async () => {
           title: expect.any(String),
           readOnlyHint: true,
         }),
+      }),
+      expect.objectContaining({
+        name: "describe_schema",
+        annotations: expect.objectContaining({ readOnlyHint: true }),
+      }),
+      expect.objectContaining({
+        name: "answer_business_question",
+        annotations: expect.objectContaining({ readOnlyHint: true }),
+      }),
+      expect.objectContaining({
+        name: "compare_designs",
+        annotations: expect.objectContaining({ readOnlyHint: true }),
       }),
       expect.objectContaining({
         name: "get_note",

@@ -134,9 +134,12 @@ it("advertises note resource templates and all note and company tools", async ()
       expect.objectContaining({ name: "delete_note" }),
       expect.objectContaining({ name: "update_note" }),
       expect.objectContaining({ name: "list_company_members" }),
+      expect.objectContaining({ name: "describe_schema" }),
+      expect.objectContaining({ name: "answer_business_question" }),
+      expect.objectContaining({ name: "compare_designs" }),
     ]),
   );
-  expect(tools).toHaveLength(6);
+  expect(tools).toHaveLength(9);
 });
 
 it("lists the 50 newest note resources and reads full formatted note content", async () => {

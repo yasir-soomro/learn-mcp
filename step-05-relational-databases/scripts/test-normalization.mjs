@@ -94,10 +94,14 @@ try {
   );
 
   const keys = await client.query(`
-    SELECT table_name, contype, pg_get_constraintdef(oid) AS definition
-    FROM pg_constraint
-    WHERE connamespace = 'public'::regnamespace
-      AND conrelid IN (
+    SELECT relation.relname AS table_name,
+           constraint_info.contype,
+           pg_get_constraintdef(constraint_info.oid) AS definition
+    FROM pg_constraint AS constraint_info
+    JOIN pg_class AS relation
+      ON relation.oid = constraint_info.conrelid
+    WHERE constraint_info.connamespace = 'public'::regnamespace
+      AND constraint_info.conrelid IN (
         'public.customers'::regclass,
         'public.categories'::regclass,
         'public.products'::regclass,
@@ -117,10 +121,16 @@ try {
   const demoIds = await client.query(`
     SELECT
       (SELECT customer_id FROM public.customers WHERE org_id = 'demo-stockroom' ORDER BY customer_id LIMIT 1) AS customer_id,
+      (SELECT category_id FROM public.categories WHERE org_id = 'demo-stockroom' ORDER BY category_id LIMIT 1) AS category_id,
       (SELECT product_id FROM public.products WHERE org_id = 'demo-stockroom' ORDER BY product_id LIMIT 1) AS product_id,
       (SELECT order_id FROM public.orders WHERE org_id = 'demo-stockroom' ORDER BY order_id LIMIT 1) AS order_id
   `);
-  const { customer_id: customerId, product_id: productId, order_id: orderId } = demoIds.rows[0];
+  const {
+    customer_id: customerId,
+    category_id: categoryId,
+    product_id: productId,
+    order_id: orderId,
+  } = demoIds.rows[0];
   await client.query("BEGIN");
   try {
     await expectConstraintError(
@@ -133,6 +143,14 @@ try {
       "A cross-company customer reference was not rejected by the composite foreign key.",
     );
     await expectConstraintError(
+      "cross_company_category",
+      "23503",
+      `INSERT INTO public.products (org_id, product_name, category_id)
+       VALUES ('integration-other-company', 'Cross-company category product', $1)`,
+      [categoryId],
+      "A cross-company category reference was not rejected by the composite foreign key.",
+    );
+    await expectConstraintError(
       "cross_company_order",
       "23503",
       `INSERT INTO public.order_items
@@ -140,6 +158,26 @@ try {
        VALUES ('integration-other-company', $1, 1, $2, 1.00, 1)`,
       [orderId, productId],
       "A cross-company order reference was not rejected by the composite foreign key.",
+    );
+    const foreignCategory = await client.query(
+      `INSERT INTO public.categories (org_id, category_name)
+       VALUES ('integration-other-company', 'Cross-company product category')
+       RETURNING category_id`,
+    );
+    const foreignProduct = await client.query(
+      `INSERT INTO public.products (org_id, product_name, category_id)
+       VALUES ('integration-other-company', 'Cross-company order product', $1)
+       RETURNING product_id`,
+      [foreignCategory.rows[0].category_id],
+    );
+    await expectConstraintError(
+      "cross_company_product",
+      "23503",
+      `INSERT INTO public.order_items (
+         org_id, order_id, order_line_number, product_id, unit_price, quantity
+       ) VALUES ('demo-stockroom', $1, 999, $2, 1.00, 1)`,
+      [orderId, foreignProduct.rows[0].product_id],
+      "A cross-company product reference was not rejected by the composite foreign key.",
     );
     await expectConstraintError(
       "invalid_quantity",
@@ -188,7 +226,7 @@ try {
     tenantScopedForeignKeys: foreignKeys.length,
     checkConstraints: checks.length,
     uniqueConstraints: uniqueConstraints.length,
-    crossCompanyReferencesRejected: 2,
+    crossCompanyReferencesRejected: 4,
     requiredNotNullColumns: columns.rowCount,
     uniqueConstraintViolationRejected: true,
   });

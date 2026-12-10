@@ -1,2 +1,2 @@
-BETTER_AUTH_SECRET=replace-with-a-new-random-secret-of-at-least-32-characters
+﻿BETTER_AUTH_SECRET=replace-with-a-new-random-secret-of-at-least-32-characters
 DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require

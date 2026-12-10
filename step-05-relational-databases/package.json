@@ -12,6 +12,7 @@
     "db:verify-flat-sales": "node scripts/verify-flat-sales.mjs",
     "db:verify-normalization": "node scripts/verify-normalization.mjs",
     "db:test-normalization": "node scripts/test-normalization.mjs",
+    "db:test-business-tools": "node --experimental-strip-types scripts/test-business-tools.mjs",
     "db:seed-company": "node scripts/seed-company.mjs",
     "typecheck": "wrangler types && tsc"
   },
@@ -29,6 +30,7 @@
     "@cloudflare/vitest-plugin": "1.10.4",
     "@types/node": "26.6.11",
     "@types/pg": "8.15.5",
+    "cf": "1.0.0",
     "typescript": "7.0.2",
     "vitest": "5.0.4",
     "wrangler": "4.171.1"
