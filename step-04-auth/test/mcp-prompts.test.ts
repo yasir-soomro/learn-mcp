@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { expect, it, vi } from "vitest";
 import { createStep03Handler } from "../src/mcp-handler";
+import { createTestAuthInfo } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
 const testHandler = createStep03Handler();
@@ -50,7 +51,7 @@ async function call(
   id: number,
   name = method,
 ): Promise<{ response: Response; body: unknown }> {
-  const response = await testHandler.fetch(createRequest(method, params, id, name));
+  const response = await testHandler.fetch(createRequest(method, params, id, name), { authInfo: createTestAuthInfo() });
   return { response, body: await response.json() };
 }
 
