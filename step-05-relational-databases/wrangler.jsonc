@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  // Create a Step 05 KV namespace and set its ID here.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES"
+    }
+  ],
+  // Set database_id after Cloudflare creates learn-mcp-step-05-auth.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

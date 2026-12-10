@@ -1,0 +1,40 @@
+{
+  "name": "learn-mcp-step-05",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:check": "node scripts/check-database.mjs",
+    "db:validate": "node scripts/validate-database.mjs",
+    "db:verify-flat-sales": "node scripts/verify-flat-sales.mjs",
+    "db:verify-normalization": "node scripts/verify-normalization.mjs",
+    "db:test-normalization": "node scripts/test-normalization.mjs",
+    "db:seed-company": "node scripts/seed-company.mjs",
+    "typecheck": "wrangler types && tsc"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/mcp": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.35.0",
+    "better-auth": "1.7.30",
+    "pg": "8.16.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.4",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.15.5",
+    "typescript": "7.0.2",
+    "vitest": "5.0.4",
+    "wrangler": "4.171.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261203.1": true
+  }
+}
