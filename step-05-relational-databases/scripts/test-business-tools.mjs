@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createClient, readDatabaseUrl } from "./pg-client.mjs";
+import { assertIsolatedTestDatabase, createClient, readDatabaseUrl, readLocalVariable } from "./pg-client.mjs";
 import { runMigrations } from "./migration-runner.mjs";
+import { seedDemoCompany } from "../src/company-seed.ts";
 import {
   answerBusinessQuestion,
   businessQuestionSchema,
@@ -10,24 +10,18 @@ import {
   describeSalesSchema,
 } from "../src/sales-tools.ts";
 
-const testUrl = process.env.DATABASE_TEST_URL;
+const testUrl = readLocalVariable("DATABASE_TEST_URL");
 const developmentUrl = readDatabaseUrl();
 if (!testUrl) {
   console.error("DATABASE_TEST_URL is missing. Set it to a separate disposable PostgreSQL test database; never use step-05-dev.");
   process.exit(1);
 }
 
-if (developmentUrl) {
-  const testTarget = new URL(testUrl);
-  const developmentTarget = new URL(developmentUrl);
-  const sameDatabase =
-    testTarget.hostname === developmentTarget.hostname &&
-    testTarget.port === developmentTarget.port &&
-    testTarget.pathname === developmentTarget.pathname;
-  if (sameDatabase) {
-    console.error("DATABASE_TEST_URL points to the configured development database; refusing business-tool integration tests.");
-    process.exit(1);
-  }
+try {
+  assertIsolatedTestDatabase(testUrl);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Test database safety check failed.");
+  process.exit(1);
 }
 
 const client = createClient(testUrl);
@@ -41,19 +35,7 @@ const query = async (sql, parameters) => {
   return result.rows;
 };
 
-function runCompanySeed(orgId, databaseUrl) {
-  return spawnSync(process.execPath, ["scripts/seed-company.mjs"], {
-    cwd: process.cwd(),
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      DATABASE_URL: databaseUrl,
-      BETTER_AUTH_ORG_ID: orgId,
-    },
-  });
-}
-
-async function verifyCompanySeed(databaseClient, databaseUrl) {
+async function verifyCompanySeed(databaseClient) {
   const orgId = `seed-idempotency-test-${randomUUID()}`;
   const countsFor = async (targetOrgId) => {
     const result = await databaseClient.query(
@@ -70,16 +52,14 @@ async function verifyCompanySeed(databaseClient, databaseUrl) {
 
   try {
     const demoCounts = await countsFor("demo-stockroom");
-    const firstSeed = runCompanySeed(orgId, databaseUrl);
-    assert(firstSeed.status === 0, "The company seed failed for a fresh isolated test organization.");
+    await seedDemoCompany(databaseClient, orgId);
     const firstCounts = await countsFor(orgId);
     assert(
       JSON.stringify(firstCounts) === JSON.stringify(demoCounts),
       "The first seed did not copy every demo record into the isolated test organization.",
     );
 
-    const secondSeed = runCompanySeed(orgId, databaseUrl);
-    assert(secondSeed.status === 0, "The company seed was not idempotent on a repeated run.");
+    await seedDemoCompany(databaseClient, orgId);
     const secondCounts = await countsFor(orgId);
     assert(
       JSON.stringify(secondCounts) === JSON.stringify(firstCounts),
@@ -97,11 +77,13 @@ async function verifyCompanySeed(databaseClient, databaseUrl) {
       [orgId],
     );
     assert(changedCustomer.rowCount === 1, "The seed no-overwrite fixture could not be prepared.");
-    const conflictingSeed = runCompanySeed(orgId, databaseUrl);
-    assert(
-      conflictingSeed.status !== 0,
-      "The company seed overwrote an existing customer with conflicting business facts.",
-    );
+    let conflictDetected = false;
+    try {
+      await seedDemoCompany(databaseClient, orgId);
+    } catch {
+      conflictDetected = true;
+    }
+    assert(conflictDetected, "The company seed did not refuse conflicting existing business facts.");
     const preservedCustomer = await databaseClient.query(
       `SELECT customer_city
        FROM public.customers

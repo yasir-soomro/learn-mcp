@@ -1,12 +1,19 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClient, readDatabaseUrl } from "./pg-client.mjs";
+import { assertIsolatedTestDatabase, createClient, readLocalVariable } from "./pg-client.mjs";
 import { runMigrations } from "./migration-runner.mjs";
 
-const connectionString = process.env.DATABASE_TEST_URL;
+const connectionString = readLocalVariable("DATABASE_TEST_URL");
 if (!connectionString) {
   console.error("DATABASE_TEST_URL is missing. Configure a separate, disposable PostgreSQL test database; step-05-dev is not used for destructive migration tests.");
+  process.exit(1);
+}
+
+try {
+  assertIsolatedTestDatabase(connectionString);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Test database safety check failed.");
   process.exit(1);
 }
 
@@ -51,6 +58,9 @@ try {
   process.exitCode = 1;
 } finally {
   if (schemaCreated) {
+    // Neon poolers may retain session state after a client disconnects. Restore a valid
+    // default before dropping the temporary schema used by this validation run.
+    await client.query("SET search_path TO public").catch(() => undefined);
     await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
   }
   await client.end().catch(() => undefined);

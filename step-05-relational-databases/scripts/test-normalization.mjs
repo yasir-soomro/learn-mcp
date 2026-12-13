@@ -1,26 +1,19 @@
 import { fileURLToPath } from "node:url";
-import { createClient, readDatabaseUrl } from "./pg-client.mjs";
+import { assertIsolatedTestDatabase, createClient, readDatabaseUrl, readLocalVariable } from "./pg-client.mjs";
 import { runMigrations } from "./migration-runner.mjs";
 
-const testUrl = process.env.DATABASE_TEST_URL;
+const testUrl = readLocalVariable("DATABASE_TEST_URL");
 const developmentUrl = readDatabaseUrl();
 if (!testUrl) {
   console.error("DATABASE_TEST_URL is missing. Set it to a separate disposable PostgreSQL test database; never use step-05-dev.");
   process.exit(1);
 }
 
-if (developmentUrl) {
-  const testTarget = new URL(testUrl);
-  const developmentTarget = new URL(developmentUrl);
-  const sameDatabase =
-    testTarget.hostname === developmentTarget.hostname &&
-    testTarget.port === developmentTarget.port &&
-    testTarget.pathname === developmentTarget.pathname &&
-    testTarget.username === developmentTarget.username;
-  if (sameDatabase) {
-    console.error("DATABASE_TEST_URL points to the configured development database; refusing integration tests.");
-    process.exit(1);
-  }
+try {
+  assertIsolatedTestDatabase(testUrl);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Test database safety check failed.");
+  process.exit(1);
 }
 
 const client = createClient(testUrl);

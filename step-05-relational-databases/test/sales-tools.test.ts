@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createStep04Handler } from "../src/mcp-handler";
+import { createStep05Handler } from "../src/mcp-handler";
 import type { AuthenticatedRequestIdentity } from "../src/request-auth";
 import type { SalesQueryExecutor } from "../src/sales-tools";
 import { createTestAuthInfo } from "./mcp-test-context";
@@ -83,7 +83,7 @@ async function request(
   const params = method === "tools/call"
     ? { name: options.name, arguments: options.arguments ?? {} }
     : {};
-  const response = await createStep04Handler(query).fetch(
+  const response = await createStep05Handler(query).fetch(
     new Request("https://worker.test/mcp", {
       method: "POST",
       headers: {

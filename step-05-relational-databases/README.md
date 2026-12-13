@@ -2,7 +2,7 @@
 
 Give your remote MCP server a real business database, and learn to design one well while you do it. The server connects to Neon Postgres, its migrations create a sales schema that you take from a messy spreadsheet through the first three normal forms (1NF, 2NF and 3NF), and new read-only tools let Claude and ChatGPT explore the schema, answer business questions from it and show why normalization matters. Auth stays in D1, and the KV notes tools from steps 2 to 4 are replaced by sales data.
 
-> 🏬 **Stockroom's ask:** Notes aren't enough. Stockroom's customers want to ask about their sales ("who bought the most last month?"), and their history arrives as a messy spreadsheet. You design a proper sales database in Neon that the model can answer from.
+> ðŸ¬ **Stockroom's ask:** Notes aren't enough. Stockroom's customers want to ask about their sales ("who bought the most last month?"), and their history arrives as a messy spreadsheet. You design a proper sales database in Neon that the model can answer from.
 
 ## Learn first
 
@@ -23,6 +23,8 @@ This bootcamp is the hands-on companion to [The AI Agent Factory](https://agentf
 - [Neon: branching](https://neon.com/docs/introduction/branching). A throwaway copy of your database for trying designs and migrations.
 - [Neon: roles](https://neon.com/docs/manage/roles). The database users the server connects as.
 - [Neon: connect from Cloudflare Workers](https://neon.com/docs/guides/cloudflare-workers). Why node-postgres with Hyperdrive is the recommended way to reach Neon from a Worker.
+- [Cloudflare: connect to PostgreSQL with Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/). The `pg` setup and runtime requirements; this step uses a direct Neon URL, and step 6 adds Hyperdrive.
+- [Cloudflare: Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/). The Worker name, D1 binding, compatibility date and required secret names live in `wrangler.jsonc`.
 - [Cloudflare Workers: secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Keeping the Neon connection string out of git.
 - [PostgreSQL: data definition](https://www.postgresql.org/docs/current/ddl.html). Tables, constraints and keys in Postgres itself.
 - [PostgreSQL: queries](https://www.postgresql.org/docs/current/queries.html). `SELECT`, joins and grouping.
@@ -43,12 +45,12 @@ Almost every client server you build as an FDE has a database behind it, and a b
 ## What you will learn
 
 - Explain tables, rows, primary keys and foreign keys, and how tables relate (one-to-many, many-to-many)
-- Connect your Worker to Neon with a driver that works on Cloudflare, with the connection string as a Wrangler secret
+- Connect your Worker to Neon with a driver that works on Cloudflare, with the connection string as a Cloudflare Worker secret
 - Apply **first normal form** (one value per cell, no repeating groups)
 - Apply **second normal form** (every fact depends on the whole key)
 - Apply **third normal form** (no fact depends on another non-key column)
 - Know when to keep a copy on purpose, such as the price at the time of sale
-- Write the design as numbered migrations, with constraints that enforce the rules, run from the server project
+- Write the design as numbered migrations, with constraints that enforce the rules, run from the server project. A small runner lives beside the server so the same reviewed SQL files apply in order to each isolated branch and `schema_migrations` records what ran; this avoids a separate migration service or ORM.
 - Expose the schema through safe, read-only tools with fixed SQL, never SQL written by the model
 
 ## What you will build
@@ -88,7 +90,7 @@ The step 4 server, now backed by Neon. Its migrations load a flat spreadsheet of
 
 ## Build it with Claude Code
 
-> 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
+> ðŸ§­ **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
 
 Every step is built with **Claude in a thread of your bootcamp's Claude project**, working on your local clone (see [How we work](../README.md#how-we-work-local-first-human-in-the-loop)). Follow the instructions in order and paste each prompt into the thread. Read what Claude proposes before you approve it, because understanding the code is the point. Claude never commits or pushes: you review the changes, then commit and push them in GitHub Desktop. The prompts use Anthropic's `build-mcp-server` and `build-mcp-app` skills (see [Built-in skills](../README.md#built-in-skills)). In this step, ask Claude to explain every SQL statement, and predict each result before you run it.
 
@@ -107,7 +109,7 @@ Plan how to add Neon Postgres to this MCP server as its business database, keepi
 **3. Connect the server to Neon.**
 
 ```text
-Store the Neon connection string as a Wrangler secret (and in .dev.vars for local runs), connect to Neon from the Worker with pg (attach an error listener to every Client, so a dropped connection is logged instead of crashing the request as an unhandled error), and add an npm script that applies the numbered SQL files in db/migrations/ in order and records which ones ran. Explain tables, rows, primary keys and foreign keys using what we create.
+Store the step-05 Neon dev-branch connection string in `.dev.vars` for local runs and as a Cloudflare Worker secret for production. Use `wrangler secret put DATABASE_URL` and `wrangler secret put BETTER_AUTH_SECRET`; never put either value in `wrangler.jsonc`. Connect to Neon from the Worker with `pg` (attach an error listener to every `Client`, so a dropped connection is logged instead of crashing the request as an unhandled error), and add an npm script that applies the numbered SQL files in `db/migrations/` in order and records which ones ran. Explain tables, rows, primary keys and foreign keys using what we create.
 ```
 
 **4. Load the flat spreadsheet.**
@@ -131,17 +133,18 @@ Add three read-only tools, each scoped to the signed-in user's company: describe
 **7. Deploy and test.**
 
 ```text
-Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me prompts to try in Claude and ChatGPT: one that asks the model to explain the schema, three business questions, and one that asks why the old spreadsheet gave a customer two different cities.
+Before integration testing, create a disposable Neon branch for this test run from `step-05` (or use a local PostgreSQL database), put its direct connection string in `DATABASE_TEST_URL`, and run `npm run test:integration`. The integration scripts execute the real SQL and migrations on that database; they refuse to use the configured development, release or deploy database. Afterward, delete the disposable branch. Apply Neon migrations to a fresh release branch with `npm run db:migrate:release` after setting its private `DATABASE_RELEASE_URL`; apply Better Auth D1 migrations with `npm run db:auth:migrate:remote`; set the Worker secrets with Wrangler, then deploy with `npm run deploy`. Give me prompts to try in Claude and ChatGPT: one that asks the model to explain the schema, three business questions, and one that asks why the old spreadsheet gave a customer two different cities.
 ```
 
 ## Testing targets
 
 - claude.ai and Claude Desktop (primary)
 - ChatGPT (custom MCP server)
+- Run `npm test` for Worker and protocol checks. Run `npm run test:integration` against a fresh disposable test branch or local PostgreSQL database for real migration and SQL checks; the integration tests do not treat query mocks as proof that SQL works.
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> ðŸ“ **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, â€¦`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A spreadsheet of orders has one row per order line, with the customer's name, city and phone repeated on every line. When a customer moves, half of their rows still show the old city. Which design change removes this problem? *Choose one.*
 
@@ -188,7 +191,7 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 **7.** A Neon connection string with the database password must reach the Worker. Where should it go for production? *Choose one.*
 
 - **A.** In `wrangler.jsonc` under `vars`, with that config file listed in `.gitignore`
-- **B.** In a Wrangler secret, with a local `.dev.vars` file that git ignores for development
+- **B.** In a Cloudflare Worker secret, with a local `.dev.vars` file that git ignores for development
 - **C.** In a git-ignored `.dev.vars` file, which Wrangler uploads with each deploy
 - **D.** In a KV value the Worker reads on each request, keyed by the environment's name
 
@@ -230,7 +233,7 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 
 **6. C.** Numbered migrations, applied once and in order, keep every database the same. (A) destroys data, (B) lets environments drift, and (D) loses the record of the change. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [19.6 How do you change tables that are in use?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/changing-the-tables-safely/)
 
-**7. B.** Production secrets go into Wrangler secrets, with a git-ignored `.dev.vars` for local work. (A) still uploads the value as a plain-text variable visible in the dashboard, (C) is wrong because `.dev.vars` is read only in local development and never deployed, and (D) stores it as ordinary data that anyone with the binding or dashboard access can read. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
+**7. B.** Production secrets go into Cloudflare Worker secrets (managed with `wrangler secret put`), with a git-ignored `.dev.vars` for local work. (A) still uploads the value as a plain-text variable visible in the dashboard, (C) is wrong because `.dev.vars` is read only in local development and never deployed, and (D) stores it as ordinary data that anyone with the binding or dashboard access can read. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
 
 **8. D.** A subagent works in its own context with limited tools and hands back only the result. (A) loads rules but doesn't review, and (B) and (C) run the review in the main session, so reading every file still fills its context. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.2 Choosing the right piece](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/choosing-the-right-piece/)
 
@@ -242,20 +245,21 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 
 ## Submission checklist
 
-Submit through your **fork**, following [SUBMITTING.md](../SUBMITTING.md). ⛔ Do not open a pull request to the bootcamp repo.
+Submit through your **fork**, following [SUBMITTING.md](../SUBMITTING.md). â›” Do not open a pull request to the bootcamp repo.
 
 - [ ] Your fork is synced with the bootcamp repo
 - [ ] All code for this step is in `step-05-relational-databases/` and pushed to your fork
 - [ ] No secrets are committed (`.dev.vars.example` only, and no Neon connection string)
 - [ ] The server is deployed to your own Cloudflare account and the `/mcp` URL works
 - [ ] The migrations run cleanly on a fresh Neon branch
+- [ ] `npm test` passes, and `npm run test:integration` passes on a disposable database created for that test run
 - [ ] NOTES.md has the 1NF, 2NF and 3NF walkthrough and the ER diagram
 - [ ] It works in claude.ai or Claude Desktop
 - [ ] It works in ChatGPT (custom MCP server)
 - [ ] Screenshots are committed in this step's folder as `claude.png` and `chatgpt.png` (add more files if you need them, and crop out anything private), showing the model explaining your schema and answering a business question in **Claude** and **ChatGPT**
 - [ ] NOTES.md starts with this step's live `/mcp` URL
 - [ ] **[Reflection](../docs/take-charge-of-your-own-learning.md#after-each-step-reflect):** `NOTES.md` ends with three lines in your own words: what you learned, what was hard and how you got past it, and what you will learn next on your own
-- [ ] Tagged `step-05-done` and pushed (in GitHub Desktop: **History**, right-click the commit, **Create Tag…**, then **Push origin**)
+- [ ] Tagged `step-05-done` and pushed (in GitHub Desktop: **History**, right-click the commit, **Create Tagâ€¦**, then **Push origin**)
 - [ ] Submitted once through the [form](https://forms.gle/u1m8F7UjDJxk3J9M6), or your response there updated: fork URL, the last step you completed and its live server URL (see [SUBMITTING.md](../SUBMITTING.md#8-submit-your-work))
 
 ## References
@@ -265,4 +269,4 @@ Submit through your **fork**, following [SUBMITTING.md](../SUBMITTING.md). ⛔ D
 
 ---
 
-← [Step 04: Adding Authorization with Better Auth and D1](../step-04-auth/) · [Roadmap](../README.md#roadmap) · [Step 06: Production Data Tools on Neon: Hyperdrive, Writes and Row-Level Security](../step-06-neon-production/) →
+â† [Step 04: Adding Authorization with Better Auth and D1](../step-04-auth/) Â· [Roadmap](../README.md#roadmap) Â· [Step 06: Production Data Tools on Neon: Hyperdrive, Writes and Row-Level Security](../step-06-neon-production/) â†’

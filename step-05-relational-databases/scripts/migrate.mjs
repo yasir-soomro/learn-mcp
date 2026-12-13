@@ -2,11 +2,15 @@ import { fileURLToPath } from "node:url";
 import { createClient, readDatabaseUrl } from "./pg-client.mjs";
 import { runMigrations } from "./migration-runner.mjs";
 
-const connectionString = readDatabaseUrl();
-if (!connectionString) {
-  console.error("DATABASE_URL is missing. Set it in step-05-relational-databases/.dev.vars or the process environment.");
+let connectionString;
+try {
+  connectionString = readDatabaseUrl();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "DATABASE_URL is missing.");
   process.exitCode = 1;
-} else {
+}
+
+if (connectionString) {
   const client = createClient(connectionString);
   try {
     await client.connect();

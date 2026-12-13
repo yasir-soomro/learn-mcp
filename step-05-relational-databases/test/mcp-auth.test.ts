@@ -1,8 +1,10 @@
 import { createMcpProtectedRequestHandler } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createVerifiedMcpDispatcher } from "../src/request-auth";
-import { getAuthenticatedRequestIdentity } from "../src/tools";
+import {
+  createVerifiedMcpDispatcher,
+  getAuthenticatedRequestIdentity,
+} from "../src/request-auth";
 
 const issuer = "https://stockroom.example";
 const resource = "https://stockroom.example/mcp";
@@ -108,7 +110,14 @@ describe("Task 5 MCP authentication boundary", () => {
       body: JSON.stringify({
         jsonrpc: "2.0",
         method: "tools/call",
-        params: { name: "list_notes", arguments: { userId: "attacker", orgId: "attacker-company" } },
+        params: {
+          name: "answer_business_question",
+          arguments: {
+            question: "monthly_revenue",
+            userId: "attacker",
+            orgId: "attacker-company",
+          },
+        },
         id: 1,
       }),
     });

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { createStep04Handler } from "../src/mcp-handler";
+import { createStep05Handler } from "../src/mcp-handler";
 import type { AuthenticatedRequestIdentity } from "../src/request-auth";
-import { createTestAuthInfo, testNotePrefix } from "./mcp-test-context";
+import { createTestAuthInfo } from "./mcp-test-context";
 
 const protocolVersion = "2026-07-28";
 
@@ -35,7 +35,7 @@ async function callTool(
       },
     }),
   });
-  const response = await createStep04Handler().fetch(request, {
+  const response = await createStep05Handler().fetch(request, {
     authInfo: createTestAuthInfo(identity),
   });
   expect(response.status).toBe(200);
@@ -52,57 +52,6 @@ function structured(result: Record<string, unknown>): Record<string, unknown> {
   }
   return result.structuredContent as Record<string, unknown>;
 }
-
-it("isolates note list, read, update, and delete operations by company and user", async () => {
-  const owner: AuthenticatedRequestIdentity = {
-    userId: `task6-owner-${crypto.randomUUID()}`,
-    orgId: `task6-company-${crypto.randomUUID()}`,
-    role: "member",
-  };
-  const otherUser: AuthenticatedRequestIdentity = {
-    userId: `task6-other-${crypto.randomUUID()}`,
-    orgId: owner.orgId,
-    role: "member",
-  };
-  const companyPeer: AuthenticatedRequestIdentity = {
-    userId: `task6-peer-${crypto.randomUUID()}`,
-    orgId: `task6-other-company-${crypto.randomUUID()}`,
-    role: "member",
-  };
-
-  const created = structured(await callTool(owner, "create_note", {
-    text: "Owner only note",
-    category: "call",
-    userId: otherUser.userId,
-    orgId: companyPeer.orgId,
-  }));
-  const id = created.id;
-  expect(typeof id).toBe("string");
-  if (typeof id !== "string") throw new Error("Expected created note ID.");
-
-  const ownerKey = `${testNotePrefix(owner)}${id}`;
-  try {
-    expect(await env.NOTES.get(ownerKey)).not.toBeNull();
-    expect((await callTool(owner, "get_note", { id })).structuredContent).toMatchObject({
-      id,
-      text: "Owner only note",
-    });
-
-    const otherList = structured(await callTool(otherUser, "list_notes"));
-    expect(otherList.notes).toEqual([]);
-    expect((await callTool(otherUser, "get_note", { id })).isError).toBe(true);
-    expect((await callTool(otherUser, "update_note", { id, text: "stolen" })).isError).toBe(true);
-    expect((await callTool(otherUser, "delete_note", { id })).isError).toBe(true);
-
-    const otherCompanyList = structured(await callTool(companyPeer, "list_notes"));
-    expect(otherCompanyList.notes).toEqual([]);
-    expect((await callTool(owner, "get_note", { id })).structuredContent).toMatchObject({
-      text: "Owner only note",
-    });
-  } finally {
-    await env.NOTES.delete(ownerKey);
-  }
-});
 
 it("enforces admin role in the member-list handler and scopes results to the selected company", async () => {
   const suffix = crypto.randomUUID();

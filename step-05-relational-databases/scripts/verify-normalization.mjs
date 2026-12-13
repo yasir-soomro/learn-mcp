@@ -1,8 +1,12 @@
-import { createClient, readDatabaseUrl } from "./pg-client.mjs";
+import { assertDeployDatabase, createClient, readDatabaseUrl, readDeployDatabaseUrl } from "./pg-client.mjs";
 
-const connectionString = readDatabaseUrl();
-if (!connectionString) {
-  console.error("DATABASE_URL is missing. Set it in .dev.vars for local development.");
+const deploymentMode = process.argv.includes("--deploy");
+let connectionString;
+try {
+  connectionString = deploymentMode ? readDeployDatabaseUrl() : readDatabaseUrl();
+  if (deploymentMode) assertDeployDatabase(connectionString);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Database URL is missing.");
   process.exit(1);
 }
 

@@ -19,7 +19,4 @@ export function createTestAuthInfo(
   };
 }
 
-export function testNotePrefix(identity = defaultTestIdentity): string {
-  return `org:${identity.orgId}:user:${identity.userId}:note:`;
-}
 
