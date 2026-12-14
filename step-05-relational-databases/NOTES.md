@@ -125,13 +125,14 @@ Cloudflare reports the Worker deployed at 100%. I have not yet tested a signed-i
 
 ## Screenshots
 
-I will add these after I test the deployed server in both clients:
+Screenshots from testing the deployed server:
 
-- Claude: `claude.png`
-- ChatGPT: `chatgpt.png`
-
+- Claude: [claude.png](screenshots/claude.png), [claude copy.png](screenshots/claude%20copy.png), [stockroom1_claude.png](screenshots/stockroom1_claude.png), [stockroom2_claude.png](screenshots/stockroom2_claude.png), [stockroom3_claude.png](screenshots/stockroom3_claude.png)
+- ChatGPT: [chatgpt.png](screenshots/chatgpt.png), [chatgpt1.png](screenshots/chatgpt1.png), [chatgpt2.png](screenshots/chatgpt2.png), [chatgpt4.png](screenshots/chatgpt4.png)
 ## Reflection
 
-- What I learned: [write my own reflection]
-- What was hard and how I got past it: [write my own reflection]
-- What I will learn next on my own: [write my own reflection]
+- **What I learned:** I learned how to design relational databases using 1NF, 2NF and 3NF, connect Neon PostgreSQL with Cloudflare Workers, and build secure, company-scoped MCP tools.
+
+- **What was hard and how I got past it:** Managing Neon branches, database connections and integration tests was challenging. I resolved these issues by separating development and test databases and verifying each configuration.
+
+- **What I will learn next on my own:** I will study Cloudflare Hyperdrive, database writes, PostgreSQL Row-Level Security (RLS), and production database management.
