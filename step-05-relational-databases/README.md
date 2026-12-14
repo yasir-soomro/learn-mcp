@@ -109,7 +109,7 @@ Plan how to add Neon Postgres to this MCP server as its business database, keepi
 **3. Connect the server to Neon.**
 
 ```text
-Store the step-05 Neon dev-branch connection string in `.dev.vars` for local runs and as a Cloudflare Worker secret for production. Use `wrangler secret put DATABASE_URL` and `wrangler secret put BETTER_AUTH_SECRET`; never put either value in `wrangler.jsonc`. Connect to Neon from the Worker with `pg` (attach an error listener to every `Client`, so a dropped connection is logged instead of crashing the request as an unhandled error), and add an npm script that applies the numbered SQL files in `db/migrations/` in order and records which ones ran. Explain tables, rows, primary keys and foreign keys using what we create.
+Store the step-05 Neon dev-branch connection string in `.dev.vars` for local runs. Ask me to set the deployed Worker secret in my own terminal with `cf workers secrets update DATABASE_URL --worker learn-mcp-step-05`; the CLI prompts for the secret type and value. Use `wrangler secret put BETTER_AUTH_SECRET` for the auth secret, and never put either value in `wrangler.jsonc`. Connect to Neon from the Worker with `pg` (attach an error listener to every `Client`, so a dropped connection is logged instead of crashing the request as an unhandled error), and add an npm script that applies the numbered SQL files in `db/migrations/` in order and records which ones ran. Explain tables, rows, primary keys and foreign keys using what we create.
 ```
 
 **4. Load the flat spreadsheet.**
@@ -133,7 +133,7 @@ Add three read-only tools, each scoped to the signed-in user's company: describe
 **7. Deploy and test.**
 
 ```text
-Before integration testing, create a disposable Neon branch for this test run from `step-05` (or use a local PostgreSQL database), put its direct connection string in `DATABASE_TEST_URL`, and run `npm run test:integration`. The integration scripts execute the real SQL and migrations on that database; they refuse to use the configured development, release or deploy database. Afterward, delete the disposable branch. Apply Neon migrations to a fresh release branch with `npm run db:migrate:release` after setting its private `DATABASE_RELEASE_URL`; apply Better Auth D1 migrations with `npm run db:auth:migrate:remote`; set the Worker secrets with Wrangler, then deploy with `npm run deploy`. Give me prompts to try in Claude and ChatGPT: one that asks the model to explain the schema, three business questions, and one that asks why the old spreadsheet gave a customer two different cities.
+Before integration testing, create a disposable Neon branch for this test run from `step-05` (or use a local PostgreSQL database), put its direct connection string in `DATABASE_TEST_URL`, run `npm run db:migrate:test` to initialize it, then run `npm run test:integration`. The migration script refuses to use the configured development, release, deploy or production database. The integration scripts execute real SQL, not mocks. Afterward, delete the disposable branch. Apply Neon migrations to a fresh release branch with `npm run db:migrate:release` after setting its private `DATABASE_RELEASE_URL`; apply Better Auth D1 migrations with `npm run db:auth:migrate:remote`; set the Worker secrets with Wrangler, then deploy with `npm run deploy`. Give me prompts to try in Claude and ChatGPT: one that asks the model to explain the schema, three business questions, and one that asks why the old spreadsheet gave a customer two different cities.
 ```
 
 ## Testing targets

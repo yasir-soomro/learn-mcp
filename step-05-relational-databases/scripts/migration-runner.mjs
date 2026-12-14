@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export async function runMigrations(client, migrationsDirectory) {
+export async function runMigrations(client, migrationsDirectory, { onlyMigration } = {}) {
   await client.query("SELECT pg_advisory_lock(hashtext($1))", ["learn-mcp-step-05:migrations"]);
   try {
     await client.query(`
@@ -11,13 +11,17 @@ export async function runMigrations(client, migrationsDirectory) {
     )
   `);
 
-    const files = (await readdir(migrationsDirectory))
+    const discoveredFiles = (await readdir(migrationsDirectory))
       .filter((name) => /^\d{3,}_[a-z0-9_]+\.sql$/.test(name))
       .sort((left, right) => {
         const leftVersion = Number(left.match(/^\d+/)?.[0]);
         const rightVersion = Number(right.match(/^\d+/)?.[0]);
         return leftVersion - rightVersion || left.localeCompare(right);
       });
+    if (onlyMigration && !discoveredFiles.includes(onlyMigration)) {
+      throw new Error(`Migration file ${onlyMigration} was not found.`);
+    }
+    const files = onlyMigration ? [onlyMigration] : discoveredFiles;
 
     for (const migrationName of files) {
       const alreadyApplied = await client.query(
